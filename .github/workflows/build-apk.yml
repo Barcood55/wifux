@@ -17,11 +17,10 @@ jobs:
         run: |
           mkdir -p extracted
           unzip -q -o WiFuXRunnerApp.zip -d extracted
-          SRC_DIR=$(find extracted -maxdepth 3 -name "settings.gradle.kts" -printf '%h\n' | head -n 1)
-          if [ -z "$SRC_DIR" ]; then
-            SRC_DIR=$(find extracted -maxdepth 3 -name "build.gradle" -printf '%h\n' | head -n 1)
+          SRC_DIR=$(find extracted -maxdepth 4 \( -name "settings.gradle.kts" -o -name "settings.gradle" -o -name "build.gradle.kts" -o -name "build.gradle" \) | head -n 1 | xargs -r dirname)
+          if [ -n "$SRC_DIR" ]; then
+            cp -rn "$SRC_DIR"/* .
           fi
-          cp -rn "$SRC_DIR"/* .
           ls -la
 
       - name: Set up JDK 17
@@ -30,19 +29,23 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
-        with:
-          gradle-version: "8.7"
+      - name: Check Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls -la "$ANDROID_HOME/platforms" || true
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
       - name: Assemble Debug APK
-        run: gradle assembleDebug --stacktrace
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug --stacktrace
+          else
+            gradle assembleDebug --stacktrace
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: wifux-runner-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: "**/outputs/apk/debug/*.apk"
