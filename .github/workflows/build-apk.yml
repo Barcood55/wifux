@@ -37,7 +37,7 @@ jobs:
               sf = root / name
               if sf.exists():
                   txt = sf.read_text(encoding="utf-8")
-                  if "google()" not in txt:
+                  if "google()" not in txt and "pluginManagement" not in txt:
                       block = (
                           "pluginManagement {\n"
                           "    repositories {\n"
@@ -54,8 +54,7 @@ jobs:
                           "    }\n"
                           "}\n"
                       )
-                      if "pluginManagement" not in txt:
-                          sf.write_text(block + "\n" + txt, encoding="utf-8")
+                      sf.write_text(block + "\n" + txt, encoding="utf-8")
 
           targets = [
               root / "build.gradle.kts",
@@ -84,13 +83,16 @@ jobs:
           cd "$ROOT_DIR"
           if [ -f "./gradlew" ]; then
             chmod +x ./gradlew
-            CMD="./gradlew assembleDebug --console=plain"
+            CMD="./gradlew assembleDebug --console=plain --offline"
+            $CMD 2>&1 | tee "$GITHUB_WORKSPACE/build.log" || CMD="./gradlew assembleDebug --console=plain"
           else
             CMD="gradle assembleDebug --console=plain"
           fi
           $CMD 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
           STATUS=${PIPESTATUS[0]}
           if [ "$STATUS" -ne 0 ]; then
+            echo "=== WHAT WENT WRONG ==="
+            awk '/\* What went wrong:/{flag=1; print; next} /^\* Try:/{flag=0} flag' "$GITHUB_WORKSPACE/build.log" | head -n 50 || true
             echo "=== ROOT CAUSES ==="
             grep -nE "FAILURE:|Execution failed|Caused by:|e: |error:|Could not |SDK location|compileSdk|Namespace not specified" "$GITHUB_WORKSPACE/build.log" | head -n 40 || true
             exit "$STATUS"
