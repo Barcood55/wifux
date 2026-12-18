@@ -21,6 +21,7 @@ jobs:
 
       - name: Prepare WiFuXRunnerApp project
         run: |
+          set -e
           rm -rf project_src
           mkdir -p project_src
           unzip -q -o WiFuXRunnerApp.zip -d project_src
@@ -28,46 +29,49 @@ jobs:
           echo "ROOT_DIR=$ROOT_DIR"
           ls -la "$ROOT_DIR"
 
-          SETTINGS_FILE=$(find "$ROOT_DIR" -maxdepth 1 \( -name "settings.gradle.kts" -o -name "settings.gradle" \) | head -n 1)
-          if [ -n "$SETTINGS_FILE" ]; then
-            if ! grep -q "google()" "$SETTINGS_FILE"; then
-              python3 - "$SETTINGS_FILE" <<'PY'
-import sys
-p = sys.argv[1]
-txt = open(p, encoding="utf-8").read()
-repos = """pluginManagement {
-    repositories {
-        google()
-        mavenCentral()
-        gradlePluginPortal()
-    }
-}
-dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
-    repositories {
-        google()
-        mavenCentral()
-    }
-}
-"""
-if "pluginManagement" not in txt:
-    txt = repos + "\n" + txt
-open(p, "w", encoding="utf-8").write(txt)
-PY
-            fi
-          fi
+          cat <<'EOF' > /tmp/patch_gradle.py
+          import pathlib, re, sys
 
-          for f in "$ROOT_DIR/build.gradle.kts" "$ROOT_DIR/build.gradle" "$ROOT_DIR/app/build.gradle.kts" "$ROOT_DIR/app/build.gradle"; do
-            [ -f "$f" ] || continue
-            python3 - "$f" <<'PY'
-import re, sys
-p = sys.argv[1]
-txt = open(p, encoding="utf-8").read()
-txt = re.sub(r'id\(["\']com\.android\.application["\']\)\s+version\s+["\'][^"\']+["\']', 'id("com.android.application")', txt)
-txt = re.sub(r'id\(["\']org\.jetbrains\.kotlin\.android["\']\)\s+version\s+["\'][^"\']+["\']', 'id("org.jetbrains.kotlin.android")', txt)
-open(p, "w", encoding="utf-8").write(txt)
-PY
-          done
+          root = pathlib.Path(sys.argv[1])
+          for name in ("settings.gradle.kts", "settings.gradle"):
+              sf = root / name
+              if sf.exists():
+                  txt = sf.read_text(encoding="utf-8")
+                  if "google()" not in txt:
+                      block = (
+                          "pluginManagement {\n"
+                          "    repositories {\n"
+                          "        google()\n"
+                          "        mavenCentral()\n"
+                          "        gradlePluginPortal()\n"
+                          "    }\n"
+                          "}\n"
+                          "dependencyResolutionManagement {\n"
+                          "    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)\n"
+                          "    repositories {\n"
+                          "        google()\n"
+                          "        mavenCentral()\n"
+                          "    }\n"
+                          "}\n"
+                      )
+                      if "pluginManagement" not in txt:
+                          sf.write_text(block + "\n" + txt, encoding="utf-8")
+
+          targets = [
+              root / "build.gradle.kts",
+              root / "build.gradle",
+              root / "app" / "build.gradle.kts",
+              root / "app" / "build.gradle",
+          ]
+          for tf in targets:
+              if tf.exists():
+                  txt = tf.read_text(encoding="utf-8")
+                  txt = re.sub(r'id\(["\']com\.android\.application["\']\)\s+version\s+["\'][^"\']+["\']', 'id("com.android.application")', txt)
+                  txt = re.sub(r'id\(["\']org\.jetbrains\.kotlin\.android["\']\)\s+version\s+["\'][^"\']+["\']', 'id("org.jetbrains.kotlin.android")', txt)
+                  tf.write_text(txt, encoding="utf-8")
+          EOF
+
+          python3 /tmp/patch_gradle.py "$ROOT_DIR"
 
       - name: Assemble Debug APK
         run: |
