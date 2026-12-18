@@ -13,30 +13,29 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract WiFuXRunnerApp.zip
-        run: |
-          mkdir -p extracted
-          unzip -q -o WiFuXRunnerApp.zip -d extracted
-          SRC_DIR=$(find extracted -maxdepth 4 \( -name "settings.gradle.kts" -o -name "settings.gradle" -o -name "build.gradle.kts" -o -name "build.gradle" \) | head -n 1 | xargs -r dirname)
-          if [ -n "$SRC_DIR" ]; then
-            cp -rn "$SRC_DIR"/* .
-          fi
-          ls -la
-
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Check Android SDK
+      - name: Prepare WiFuXRunnerApp project
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          ls -la "$ANDROID_HOME/platforms" || true
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          rm -rf project_src
+          mkdir -p project_src
+          unzip -q -o WiFuXRunnerApp.zip -d project_src
+          ROOT_DIR=$(find project_src -maxdepth 4 \( -name "settings.gradle.kts" -o -name "settings.gradle" \) | head -n 1 | xargs -r dirname)
+          echo "ROOT_DIR=$ROOT_DIR"
+          ls -la "$ROOT_DIR"
 
       - name: Assemble Debug APK
         run: |
+          ROOT_DIR=$(find project_src -maxdepth 4 \( -name "settings.gradle.kts" -o -name "settings.gradle" \) | head -n 1 | xargs -r dirname)
+          if [ -z "$ROOT_DIR" ]; then
+            echo "Could not find settings.gradle(.kts) inside WiFuXRunnerApp.zip"
+            exit 1
+          fi
+          cd "$ROOT_DIR"
           if [ -f "./gradlew" ]; then
             chmod +x ./gradlew
             ./gradlew assembleDebug --stacktrace
@@ -48,4 +47,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: wifux-runner-debug-apk
-          path: "**/outputs/apk/debug/*.apk"
+          path: project_src/**/outputs/apk/debug/*.apk
