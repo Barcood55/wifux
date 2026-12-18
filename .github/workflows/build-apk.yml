@@ -27,47 +27,71 @@ jobs:
           unzip -q -o WiFuXRunnerApp.zip -d project_src
           ROOT_DIR=$(find project_src -maxdepth 4 \( -name "settings.gradle.kts" -o -name "settings.gradle" \) | head -n 1 | xargs -r dirname)
           echo "ROOT_DIR=$ROOT_DIR"
-          ls -la "$ROOT_DIR"
 
           cat <<'EOF' > /tmp/patch_gradle.py
           import pathlib, re, sys
 
           root = pathlib.Path(sys.argv[1])
-          for name in ("settings.gradle.kts", "settings.gradle"):
-              sf = root / name
-              if sf.exists():
-                  txt = sf.read_text(encoding="utf-8")
-                  if "google()" not in txt and "pluginManagement" not in txt:
-                      block = (
-                          "pluginManagement {\n"
-                          "    repositories {\n"
-                          "        google()\n"
-                          "        mavenCentral()\n"
-                          "        gradlePluginPortal()\n"
-                          "    }\n"
-                          "}\n"
-                          "dependencyResolutionManagement {\n"
-                          "    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)\n"
-                          "    repositories {\n"
-                          "        google()\n"
-                          "        mavenCentral()\n"
-                          "    }\n"
-                          "}\n"
-                      )
-                      sf.write_text(block + "\n" + txt, encoding="utf-8")
 
-          targets = [
-              root / "build.gradle.kts",
-              root / "build.gradle",
-              root / "app" / "build.gradle.kts",
-              root / "app" / "build.gradle",
-          ]
-          for tf in targets:
-              if tf.exists():
-                  txt = tf.read_text(encoding="utf-8")
-                  txt = re.sub(r'id\(["\']com\.android\.application["\']\)\s+version\s+["\'][^"\']+["\']', 'id("com.android.application")', txt)
-                  txt = re.sub(r'id\(["\']org\.jetbrains\.kotlin\.android["\']\)\s+version\s+["\'][^"\']+["\']', 'id("org.jetbrains.kotlin.android")', txt)
-                  tf.write_text(txt, encoding="utf-8")
+          settings_kts = root / "settings.gradle.kts"
+          if settings_kts.exists():
+              txt = settings_kts.read_text(encoding="utf-8")
+              if "pluginManagement" not in txt:
+                  header = (
+                      'pluginManagement {\n'
+                      '    repositories {\n'
+                      '        google()\n'
+                      '        mavenCentral()\n'
+                      '        gradlePluginPortal()\n'
+                      '    }\n'
+                      '}\n'
+                      'dependencyResolutionManagement {\n'
+                      '    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)\n'
+                      '    repositories {\n'
+                      '        google()\n'
+                      '        mavenCentral()\n'
+                      '    }\n'
+                      '}\n'
+                  )
+                  settings_kts.write_text(header + "\n" + txt, encoding="utf-8")
+
+          root_build = root / "build.gradle.kts"
+          if root_build.exists():
+              txt = root_build.read_text(encoding="utf-8")
+              txt = re.sub(
+                  r'id\(["\']com\.android\.application["\']\)(\s+version\s+["\'][^"\']+["\'])?',
+                  'id("com.android.application") version "8.5.2"',
+                  txt,
+              )
+              txt = re.sub(
+                  r'id\(["\']org\.jetbrains\.kotlin\.android["\']\)(\s+version\s+["\'][^"\']+["\'])?',
+                  'id("org.jetbrains.kotlin.android") version "1.9.24"',
+                  txt,
+              )
+              root_build.write_text(txt, encoding="utf-8")
+
+          app_build = root / "app" / "build.gradle.kts"
+          if app_build.exists():
+              txt = app_build.read_text(encoding="utf-8")
+              txt = re.sub(
+                  r'id\(["\']com\.android\.application["\']\)(\s+version\s+["\'][^"\']+["\'])?',
+                  'id("com.android.application")',
+                  txt,
+              )
+              txt = re.sub(
+                  r'id\(["\']org\.jetbrains\.kotlin\.android["\']\)(\s+version\s+["\'][^"\']+["\'])?',
+                  'id("org.jetbrains.kotlin.android")',
+                  txt,
+              )
+              app_build.write_text(txt, encoding="utf-8")
+
+          gradle_props = root / "gradle.properties"
+          props_txt = gradle_props.read_text(encoding="utf-8") if gradle_props.exists() else ""
+          for line in ("org.gradle.jvmargs=-Xmx2048m", "android.useAndroidX=true"):
+              key = line.split("=")[0]
+              if key not in props_txt:
+                  props_txt += "\n" + line + "\n"
+          gradle_props.write_text(props_txt, encoding="utf-8")
           EOF
 
           python3 /tmp/patch_gradle.py "$ROOT_DIR"
@@ -76,15 +100,10 @@ jobs:
         run: |
           set -o pipefail
           ROOT_DIR=$(find project_src -maxdepth 4 \( -name "settings.gradle.kts" -o -name "settings.gradle" \) | head -n 1 | xargs -r dirname)
-          if [ -z "$ROOT_DIR" ]; then
-            echo "Could not find settings.gradle(.kts) inside WiFuXRunnerApp.zip"
-            exit 1
-          fi
           cd "$ROOT_DIR"
           if [ -f "./gradlew" ]; then
             chmod +x ./gradlew
-            CMD="./gradlew assembleDebug --console=plain --offline"
-            $CMD 2>&1 | tee "$GITHUB_WORKSPACE/build.log" || CMD="./gradlew assembleDebug --console=plain"
+            CMD="./gradlew assembleDebug --console=plain"
           else
             CMD="gradle assembleDebug --console=plain"
           fi
@@ -93,8 +112,6 @@ jobs:
           if [ "$STATUS" -ne 0 ]; then
             echo "=== WHAT WENT WRONG ==="
             awk '/\* What went wrong:/{flag=1; print; next} /^\* Try:/{flag=0} flag' "$GITHUB_WORKSPACE/build.log" | head -n 50 || true
-            echo "=== ROOT CAUSES ==="
-            grep -nE "FAILURE:|Execution failed|Caused by:|e: |error:|Could not |SDK location|compileSdk|Namespace not specified" "$GITHUB_WORKSPACE/build.log" | head -n 40 || true
             exit "$STATUS"
           fi
 
